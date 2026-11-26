@@ -15,7 +15,7 @@ import json, os, re, shlex, socket, subprocess, sys
 
 GATE_CONFIG = "/etc/sbox/gate.json"
 TASKD_SOCKET = "/run/sbox-taskd/sock"
-REAL_BASH = ("/bin/bash", "/usr/bin/bash")
+REAL_BASH = ("/usr/libexec/sbox/real-bash", "/bin/bash", "/usr/bin/bash")   # 앞의 경로는 에이전트 뷰에서 /bin/bash·sh 를 관문으로 덮어씌울 때(S3d O2) 진짜 bash 의 별도 사본
 FIXED_PATH = ("/usr/local/bin", "/usr/bin", "/bin")      # direct 명령의 실행 파일을 찾는 고정 경로(환경변수 PATH 를 믿지 않는다)
 DENY_RC = 126
 DEFAULT_DIRECT = [["pwd"], ["ls"], ["git", "status"]]     # gate.json 이 없을 때의 읽기 전용 점검(정확한 argv 만)

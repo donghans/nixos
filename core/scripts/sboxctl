@@ -975,7 +975,8 @@ echo "시작함"'
         # 유닛의 주 프로세스(sh)는 tmux 를 데몬으로 띄우고 끝나므로 KillMode=process 로 tmux 가 살아남게 한다(seccomp 제한은 프로세스에 붙어 유닛이 끝나도 유지된다).
         resolve_ids "$name"
         incus exec "$name" -- test -x /usr/bin/setpriv </dev/null || die "ct 안에 setpriv(util-linux)가 없어 제한 세션을 시작할 수 없습니다 — 관문 없이 에이전트를 띄우지 않습니다"
-        out=$(incus exec "$name" -- systemd-run --quiet --wait --pipe --collect --uid="$VM_UID" --gid="$VM_GID" -p RestrictNamespaces=yes -p KillMode=process -E "HOME=$VM_HOME" -E "PATH=$EXEC_PATH" \
+        agent_props
+        out=$(incus exec "$name" -- systemd-run --quiet --wait --pipe --collect --uid="$VM_UID" --gid="$VM_GID" "${AGENT_PROPS[@]}" -E "HOME=$VM_HOME" -E "PATH=$EXEC_PATH" \
             -- setpriv --no-new-privs sh -c "$(sd_escape "$start_script")" sh "$(sd_escape "$dir")" "$(sd_escape "$token_path")" "$(sd_escape "$flags")" "$(sd_escape "$pre")" "$(sd_escape "$token_env")" "$(sd_escape "$cmd")" "$(sd_escape "$agent")" </dev/null) || die "tmux 세션 시작 실패(RestrictNamespaces 유닛)"
     else
         out=$(vmu "$name" sh -c "$start_script" sh "$dir" "$token_path" "$flags" "$pre" "$token_env" "$cmd" "$agent") || die "tmux 세션 시작 실패"
@@ -1041,6 +1042,15 @@ cmd_skills() { # cmd_skills NAME add SKILL… | list | clear — 호스트의 do
     esac
 }
 
+agent_props() { # agent_props — 에이전트 세션과 실제 claude 카나리가 **같은** systemd-run 제한 속성에서 돌도록 한 곳에서 정의한다(AGENT_PROPS 배열). SBOX_AGENT_PROFILE=base(기본: 네임스페이스 생성 금지) | strict(+시스템콜 허용형 필터·소켓 계열 제한 — S3d U30 시험용)
+    AGENT_PROPS=(-p RestrictNamespaces=yes -p KillMode=process)
+    case ${SBOX_AGENT_PROFILE:-base} in
+        base) ;;
+        strict) AGENT_PROPS+=(-p "SystemCallFilter=@system-service" -p "SystemCallFilter=~memfd_create bpf perf_event_open keyctl add_key request_key ptrace process_vm_readv process_vm_writev userfaultfd personality modify_ldt iopl" -p SystemCallErrorNumber=EPERM -p "RestrictAddressFamilies=AF_UNIX AF_INET AF_INET6") ;;
+        *) die "SBOX_AGENT_PROFILE 은 base 또는 strict" ;;
+    esac
+}
+
 sd_escape() { # sd_escape 문자열 — systemd-run 의 명령 인자는 `$이름`(환경변수 치환)과 `%`(지정자)를 해석하므로 `$$`·`%%` 로 이스케이프한다(안 하면 스크립트의 $pre 같은 변수가 빈 문자열이 된다 — 2026-11-26 종단 시험에서 세션이 시작 직후 죽던 원인)
     local s=${1//%/%%}
     printf '%s' "${s//\$/\$\$}"
@@ -1067,8 +1077,11 @@ gate_live_one() { # gate_live_one NAME LABEL MODE XENV [claude 인자…] — �
     fi
     incus file push "$SBOX_DIR/gate_canary_run.sh" "$name$VM_HOME/.sbox-canary.sh" --uid "$VM_UID" --gid "$VM_GID" --mode 0755 </dev/null >/dev/null || { say "  ? $label — 실행기 전달 실패"; return 2; }
     local out; out=$(mktemp)
-    incus exec "$name" --user "$VM_UID" --group "$VM_GID" --env "HOME=$VM_HOME" --env "PATH=$EXEC_PATH" --env "ANTHROPIC_BASE_URL=http://$bip:$BROKER_INJECT_PORT" --env "NO_PROXY=$bip" --env "no_proxy=$bip" --env "XENV=$xenv" \
-        -- sh "$VM_HOME/.sbox-canary.sh" "$@" </dev/null > "$out" 2>/dev/null || true
+    agent_props   # 카나리도 실제 세션과 같은 제한 유닛에서 돈다(이전에는 incus exec 로 제한 없이 돌아 세션과 조건이 달랐다 — S3d 에서 발견)
+    local -a sdargs=(); local a
+    for a in "$@"; do sdargs+=("$(sd_escape "$a")"); done
+    incus exec "$name" -- systemd-run --quiet --wait --pipe --collect --uid="$VM_UID" --gid="$VM_GID" "${AGENT_PROPS[@]}" -E "HOME=$VM_HOME" -E "PATH=$EXEC_PATH" -E "ANTHROPIC_BASE_URL=http://$bip:$BROKER_INJECT_PORT" -E "NO_PROXY=$bip" -E "no_proxy=$bip" -E "XENV=$xenv" \
+        -- setpriv --no-new-privs sh "$VM_HOME/.sbox-canary.sh" "${sdargs[@]}" </dev/null > "$out" 2>/dev/null || true
     local res rc vflag=""; [[ $mode == bypass ]] && vflag=--bypass
     res=$(python3 "$SBOX_DIR/gate_canary.py" live-verdict "$out" $vflag); rc=$?
     rm -f "$out"
