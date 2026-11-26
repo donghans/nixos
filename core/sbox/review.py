@@ -10,7 +10,7 @@
   show   --manifest M --digests D --pins DIR --protected P --state DIR   화면을 출력한다(승인 여부와 무관, 읽기 전용). 끝 줄에 `[요약] 새 N 바뀜 N 그대로 N 위험 N` 한 줄.
   commit --manifest M --digests D --pins DIR --protected P --state DIR   승인이 끝난 뒤 승인본 사본(작업 정의·정의 파일 본문·보호 경로 목록)을 호스트에 보관(다음 승인의 diff 기준).
 """
-import argparse, difflib, json, os, re, sys
+import argparse, difflib, json, os, re, sys, unicodedata
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import tasks  # noqa: E402
@@ -33,6 +33,21 @@ RISKS = [
     ("원시 네트워크(nc·/dev/tcp)", re.compile(r"/dev/tcp/|\bnc\s+-|\bncat\b")),
 ]
 URL_RE = re.compile(r"https?://([A-Za-z0-9.-]+)")
+
+
+# ------------------------------------------------------------------ 화면 위조 방지
+def visible(text):
+    """사람 화면으로 나가기 전에 **보이지 않는 제어·서식 문자**를 `\\xNN`·`\\uNNNN` 로 눈에 보이게 바꾼다(줄바꿈·탭만 둔다).
+    정의 파일 본문·diff·경로·note 는 비신뢰 입력이다. ESC 로 시작하는 제어열(커서 올리기 `ESC[1A`·줄 지우기 `ESC[2K`)이 그대로 터미널에 가면
+    위험한 줄(`curl … | sh`)을 지우고 무해한 줄로 덮어써 사람이 **다른 내용을 보고 승인**하게 만들 수 있다(2026-11-26 시험 확인: npm 의 package.json 은 JSON 재직렬화로 안전했지만
+    셸 스크립트 같은 평문 정의 파일은 그대로 통과했다). 양방향 서식 문자(U+202A~202E·2066~2069)·영폭 문자(U+200B 등)도 같은 범주(Cf)라 함께 바꾼다."""
+    out = []
+    for ch in text:
+        if ch in "\n\t" or not unicodedata.category(ch).startswith("C"):
+            out.append(ch)
+        else:
+            out.append(f"\\x{ord(ch):02x}" if ord(ch) < 0x100 else f"\\u{ord(ch):04x}")
+    return "".join(out)
 
 
 # ------------------------------------------------------------------ 보관(승인본 사본)
@@ -289,12 +304,12 @@ def render(manifest, digests, pin_texts, protected, state, ct="", dirinfo=None):
         if hosts:
             body.append(f"  참고: 본문에 나오는 외부 호스트 {', '.join(hosts)} (실제 접속은 송신 허용 목록이 따로 막는다)")
         if t.get("note"):
-            body.append(f"  설명(매니페스트의 note — 사람이 쓴 설명, 검증되지 않음): {t['note']}")
+            body.append(f"  설명(매니페스트의 note — 사람이 쓴 설명, 검증되지 않음): {' '.join(str(t['note']).split())}")
     head = f"== 승인 검토{(': ' + ct) if ct else ''} — 작업 {len(cur)}개 (새 {stat['new']} · 바뀜 {stat['changed']} · 그대로 {stat['same']}) =="
     out += [head, NOTICE, ""] + body + [""]
     out += protected_lines(protected, snap_prot, dirinfo)
     out += ["", NOTICE, f"[요약] 새 {stat['new']} 바뀜 {stat['changed']} 그대로 {stat['same']} 눈여겨볼 곳 {stat['risks']}"]
-    return "\n".join(out) + "\n", stat
+    return visible("\n".join(out) + "\n"), stat
 
 
 def _load_inputs(a):
