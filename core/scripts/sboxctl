@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # sbox — 일회용 격리 환경(sboxbr0)을 만들고 꺼내고 지우는 호스트용 스크립트 (plan dev-sandbox-pilot §11·§15, 로드맵 P6)
-# 종류(--kind): vm = nixos OS 단위 시험용 VM(구현됨). ct = 프로젝트용 컨테이너(v1: debian·ubuntu — §23 S1). 종류는 필수 인자이고 기본값이 없다.
+# 종류(--kind): vm = **nixos 저장소 플레이그라운드**(골든 sbox-golden-vm = workstation 프리셋 NixOS — 호스트와 최대한 비슷하게 두어 nixos 변경을 여기서 시험한 뒤 호스트로 올리고, 샌드박스 구조는 유지. 다른 프로젝트용이 아님 — 사용자 2026-11-27)(구현됨). ct = 프로젝트용 컨테이너(v1: debian·ubuntu — §23 S1). 종류는 필수 인자이고 기본값이 없다.
 # 이름: sbox-vm-<이름> / sbox-ct-<flavor><버전(점 제거)>-<이름>(예 sbox-ct-debian13-proj), 골든은 sbox-golden-vm(VM 전용). VM 안 사용자 이름은 sbox, 호스트명은 sbox-nixos(2026-11-22 devvm·dev-nixos 에서 변경).
 #
 #   sboxctl create --kind ct --flavor debian|ubuntu [--release R] [--legacy] [--nesting] [--cpu N] [--memory M] [--disk 용량] (--from-repo DIR|--manifest F|--no-project) [NAME]  컨테이너 생성(v1)
@@ -22,6 +22,7 @@
 #   sboxctl scan --from-repo DIR [--manifest F] [--flavor F]  저장소(Dockerfile·compose)를 읽기만 해서 필요한 송신 프리셋·주소를 제안(허용은 사람이 매니페스트 [network] 에 옮김, 휴리스틱)
 #   sboxctl resources NAME                            기존 ct 를 sbox.slice(합계 자원 상한) 아래로 옮기고 sbox-mem 설치(재시작 필요, S69)
 #   sboxctl list                                      sbox-* 인스턴스 목록
+#   sboxctl distro-facts [--targets A,B] [--compat] [--playwright] [--json] [--dry-run]  배포판 바탕 사실표(systemd·glibc·OpenSSL·패키지 수·이미지 빌드일·날짜 고정 서비스)를 **조회일과 함께** 일회용 컨테이너(zz-df-*)에서 뽑는다. --compat 는 Node·Prisma·rustup·울타리 속성 호환 시험(수백 MB), --dry-run 은 내려받기 전 크기 확인(plan pilot §29-121)
 #   sboxctl iso [--stale-ok]                          설치 ISO 만 미리 빌드(캐시면 약 20초, nixstrap 수정 직후면 약 7분)
 #   sboxctl depwatch scan|list|report|tier NAME general|critical  프로젝트 의존성 위험 신호 점검(읽기 전용·감지만, plan sbox-depwatch) — list·report 는 --json(ctl 공통 봉투)
 #
@@ -1613,6 +1614,7 @@ case "${1:-}" in
     resources) shift; cmd_resources "${1:-}" ;;
     egress) shift; cmd_egress "$@" ;;
     depwatch) shift; python3 "$SBOX_DIR/depwatch.py" "$@" ;;
+    distro-facts) shift; python3 "$SBOX_DIR/distro_facts.py" "$@" ;;
     list) cmd_list ;;
     *) sed -n '2,/^set -euo/p' "$0" | sed '$d' | sed 's/^# \{0,1\}//' >&2; exit 2 ;;
 esac

@@ -19,7 +19,7 @@ version = "13"
 status = "current"
 eol = "2030-06-30"
 image = "debian/13"
-note = "LTS 종료일(debian.org 2026-11-22 확인). Playwright 는 최신 버전만 공식 인식(1.49.1 은 Debian 13 미인식)"
+note = "LTS 종료일(debian.org 2026-11-22 확인). Playwright 1.49.1 의 `install-deps` 는 apt 패키지 이름(ttf-ubuntu-font-family)이 없어 실패하나 라이브러리가 있으면 Chromium 131 은 정상 동작(2026-11-27 시험) — 미지원이 아니라 패키지 목록 문제"
 
 [debian.release.bookworm]
 version = "12"
