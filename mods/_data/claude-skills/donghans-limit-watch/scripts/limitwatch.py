@@ -87,8 +87,11 @@ def status(a):
         print(json.dumps({'error': msg}, ensure_ascii=False) if a.json else msg); return 1
     last = recs[-1]
     age = time.time() - last['t']
+    reset_stale = bool(last['fr']) and last['fr'] <= time.time()
+    if reset_stale:     # 마지막 유효 기록의 5h 창이 이미 끝났다. 리셋 직후엔 상태 표시줄이 five_hour={} 를 써서(rec 가 버림) 옛 값이 마지막으로 남는다
+        last = dict(last, f=0, fr=None)
     win = [r for r in recs if r['fr'] == last['fr'] and r['t'] >= last['t'] - a.recent * 60]
-    delta = last['f'] - min(r['f'] for r in win)
+    delta = last['f'] - min((r['f'] for r in win), default=last['f'])
     per = {}
     for r in win:                       # cost_usd 는 세션 누적이라 구간 안 증가분이 그 세션의 몫
         lo, hi = per.get(r['sid'], (r['cost'], r['cost']))
@@ -102,7 +105,7 @@ def status(a):
                recent_top_sessions=[dict(session=s, cost_usd=round(c, 2)) for c, s in top], account=last['acct'])
     if a.json:
         print(json.dumps(out, ensure_ascii=False)); return 0
-    left = f"리셋 {hhmm(last['fr'])}" if last['fr'] else '리셋 시각 불명'
+    left = f"리셋 {hhmm(last['fr'])}" if last['fr'] else ('방금 리셋됨·새 창 값은 아직 기록 없음' if reset_stale else '리셋 시각 불명')
     s7 = f"{last['s']:.0f}%" if last['s'] is not None else '?'
     print(f"5h {last['f']:.0f}% ({left}) · 7d {s7} · 최근 {a.recent}분 5h {delta:+.0f}p · 마지막 기록 {age/60:.0f}분 전({hhmm(last['t'])})")
     print(f"  플랜 {pl or '알 수 없음(보수적으로 70%)'} — 새 큰 작업 전 확인선 5h {ask5}%·7d {ask7}%: "
@@ -138,6 +141,8 @@ def watch(a):
     except OSError:
         pos, recs = 0, []
     fc_levels = sorted(float(x) for x in a.forecast.split(',') if x.strip())
+    if recs and recs[-1]['fr'] and recs[-1]['fr'] <= time.time():
+        recs = []       # 마지막 유효 기록의 창이 이미 끝남(리셋 직후 five_hour={}) — 옛 값을 현재로 내지 않는다
     fc_fired, fc_streak, fc_last = set(), {}, 0
     hist, fired, cur, base7, sr7 = [], set(), None, None, None
     if recs:
