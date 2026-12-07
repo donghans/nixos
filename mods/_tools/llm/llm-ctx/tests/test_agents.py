@@ -122,5 +122,16 @@ check("full_text: 첨부 줄의 raw 에서 사람 메시지 본문을 돌려준�
 check("기존 줄 분류는 그대로(일반 user 문자열·tool_result)", claude.parse_line(json.dumps({"type": "user", "uuid": "u", "sessionId": "S1", "message": {"role": "user", "content": "안녕"}}), None)["kind"] == "prompt"
       and claude.parse_line(json.dumps({"type": "user", "uuid": "t", "sessionId": "S1", "message": {"role": "user", "content": [{"type": "tool_result", "content": "x"}]}}), None)["kind"] == "tool_result")
 
+# 실제 트랜스크립트에서 뽑은 줄 모양(fixtures/queued_real_shapes.jsonl — 키·구조는 실물, 글만 바꿈, 2026-12 캡처). 합성 줄로는 못 잡는 모양 차이를 막는다.
+# 큐잉(queue-operation enqueue/dequeue/remove)은 일부러 행으로 만들지 않는다: 같은 글이 곧 attachment(uuid 있음)나 일반 user(promptSource=queued)로 다시 오고,
+# enqueue 에는 uuid 가 없어 따로 저장하면 같은 말이 두 번 들어간다(실제 사람 enqueue 192건 중 짝 없는 것은 /clear·/resume·교차세션 알림뿐이었다).
+with open(os.path.join(HERE, "fixtures", "queued_real_shapes.jsonl"), encoding="utf-8") as fh:
+    real_lines = [l.rstrip("\n") for l in fh]
+real = [(l, claude.parse_line(l, None)) for l in real_lines]
+check("실물 모양: queue-operation(enqueue·dequeue·remove)은 행이 아니다(중복 방지)", not [r for l, r in real if '"queue-operation"' in l and r])
+got = [(r["uuid"], r["kind"], r["text"]) for l, r in real if r]
+check("실물 모양: 사람 큐잉은 attachment(human)·user(promptSource=queued) 로 한 번씩만, 자동 알림(task-notification)은 없다",
+      got == [("att-human-1", "prompt", "사람이 작업 도중 보낸 말 A"), ("user-queued-1", "prompt", "사람이 작업 도중 보낸 말 B")], str(got))
+
 import shutil; shutil.rmtree(TMP, ignore_errors=True)
 finish("agents")
