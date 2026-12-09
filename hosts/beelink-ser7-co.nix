@@ -59,11 +59,15 @@ mkHostConfiguration (_: {
       binfmt = true;
     };
 
+    # incus API(8443)도 일반 인터페이스에는 열지 않는다.
+    mods.sys.services.incus.openApiFirewall = false;
+
     # tailscale 전용 SSH (키 인증만, 비밀번호 인증 금지).
     # trustedInterfaces=["tailscale0"](mods.sys.services.tailscale.nix)가 이미
     # tailscale0을 방화벽 포트 필터링 없이 전부 허용하므로 allowedTCPPorts 추가 불필요.
     services.openssh = {
       enable = true;
+      openFirewall = false; # 기본값 true 는 모든 인터페이스에 22 를 연다
       settings.PasswordAuthentication = false;
     };
     # https://github.com/donghans.keys 스냅샷 (2026-09-23). 새 기기 키 추가 시 갱신 필요.
