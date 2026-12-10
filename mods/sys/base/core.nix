@@ -194,16 +194,22 @@ mkPartOf "mods.sys.base" ({
         };
       };
       # (목적: gh auth 설정 시 GitHub HTTPS URL → SSH 리다이렉트 활성화)
-      # (이유: 정적 git settings는 nixup home 시점에 고정되므로 런타임 gh auth 여부를 반영 불가)
+      # (이유: 정적 git settings는 nixup home 시점에 고정되므로 런타임 gh auth 여부를 반영 불가 — 2026-05-26 88432d4 에서 정적 insteadOf 를 이 동적 주입으로 바꿨다)
       # (방식: GIT_CONFIG_* 환경변수로 동적 주입 — gh hosts.yml에 github.com 항목 있을 때만)
-      # (목적2: gh auth login 시 git 프로토콜 질문 없이 SSH로 고정)
-      zsh.initContent = ''
+      # (위치: zsh.envExtra = ~/.zshenv — 대화형이 아닌 zsh(에이전트·스크립트·cron·`zsh -c`)도 읽는다.
+      #        종전에는 zsh.initContent(~/.zshrc, 대화형 전용)에 있어서 비대화형 셸에서는 insteadOf 가 빠져
+      #        저장소에 https 원격이 적혀 있으면 인증 없는 https 로 push 하다 실패했다 — 2026-12-10)
+      # (주의: .zshenv 는 모든 zsh 가 읽으므로 가볍게 유지한다 — 파일 존재 확인과 grep 한 번뿐이다)
+      zsh.envExtra = ''
         if [[ -f "''${HOME}/.config/gh/hosts.yml" ]] && \
            grep -q "github.com" "''${HOME}/.config/gh/hosts.yml" 2>/dev/null; then
           export GIT_CONFIG_COUNT=1
           export GIT_CONFIG_KEY_0="url.git@github.com:.insteadOf"
           export GIT_CONFIG_VALUE_0="https://github.com/"
         fi
+      '';
+      # (목적2: gh auth login 시 git 프로토콜 질문 없이 SSH로 고정 — 함수라 대화형 셸에서만 의미가 있으므로 initContent 에 둔다)
+      zsh.initContent = ''
         gh() {
           if [[ "$1" == "auth" && "$2" == "login" ]]; then
             command gh auth login --git-protocol ssh "''${@:3}"
